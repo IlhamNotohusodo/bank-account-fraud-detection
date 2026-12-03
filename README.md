@@ -103,7 +103,7 @@ Buka `http://127.0.0.1:8000/docs`. Lihat key dari terminal lokal dengan `printen
 
 5. Setelah commit API masuk ke `main`, jalankan **Actions → Fraud API CI and deploy → Run workflow**. Push berikutnya ke `main` otomatis menguji dan men-deploy. Jika workflow berhasil, URL Swagger muncul di ringkasan workflow. Caddy menyediakan HTTPS memakai hostname publik tersebut.
 
-### Cara dosen menguji
+### Cara  menguji
 
 - **Swagger.** Buka `https://<hostname>/docs`, klik **Authorize**, masukkan key yang diberikan terpisah, lalu buka **POST /predict → Try it out → Execute**. Contoh 29 fitur sudah ada di formulir.
 - **Postman.** Impor [Bank_Account_Fraud.postman_collection.json](postman/Bank_Account_Fraud.postman_collection.json). Isi variabel koleksi `base_url` dengan `https://<hostname>` tanpa garis miring terakhir dan `api_key` dengan key yang diberikan. Jalankan tiga request dalam koleksi untuk mengecek respons `200`, `401`, dan `422`.
