@@ -1,0 +1,78 @@
+name: Fraud API CI and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-api.txt
+      - run: >-
+          python -m pip install --only-binary=:all: -r requirements-api.txt httpx==0.28.1
+      - run: python -m unittest discover -s tests -v
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.OCI_HOST != '' && vars.BAF_DOMAIN != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: baf-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy tested revision to Oracle Cloud
+        env:
+          OCI_HOST: ${{ vars.OCI_HOST }}
+          BAF_DOMAIN: ${{ vars.BAF_DOMAIN }}
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+          OCI_KNOWN_HOSTS: ${{ secrets.OCI_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${OCI_SSH_KEY:?Missing OCI_SSH_KEY}"
+          : "${OCI_KNOWN_HOSTS:?Missing OCI_KNOWN_HOSTS}"
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$OCI_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$OCI_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+            -o IdentitiesOnly=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -i "$ssh_dir/key" -- "ubuntu@$OCI_HOST" bash -se -- "$GITHUB_SHA" <<'REMOTE'
+          cd "$HOME/bank-account-fraud-detection"
+          git fetch origin main
+          if [ "$(git rev-parse origin/main)" != "$1" ]; then
+            echo "A newer revision is available. Skipping this deployment."
+            exit 0
+          fi
+          git switch --detach "$1"
+          docker compose --env-file "$HOME/.config/baf/api.env" up --build --detach --wait --wait-timeout 120
+          REMOTE
+
+          api_url="https://$BAF_DOMAIN"
+          curl --fail --silent --show-error --retry 12 --retry-all-errors \
+            --retry-delay 10 --max-time 15 -- "$api_url/health"
+          curl --fail --silent --show-error --max-time 15 -- "$api_url/docs" >/dev/null
+          status="$(curl --silent --show-error --max-time 15 -o /dev/null -w '%{http_code}' \
+            -H 'Content-Type: application/json' --data '{}' -- "$api_url/predict")"
+          test "$status" = 401
+          printf '\nSwagger: %s/docs\n' "$api_url" >> "$GITHUB_STEP_SUMMARY"
