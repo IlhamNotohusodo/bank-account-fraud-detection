@@ -50,3 +50,68 @@ m = joblib.load("model/baf_model.joblib")   # pipeline, threshold, feature_cols
 skor = m["pipeline"].predict_proba(df_baru[m["feature_cols"]])[:, 1]
 tandai = skor >= m["threshold"]
 ```
+
+## MLOps Minggu 3 — API publik Case A
+
+`POST /predict` menerima satu pengajuan berupa JSON dengan **29 fitur wajib**. Daftar dan tipe fitur ada di Swagger. Kirim nilai mentah seperti di dataset BAF. Pipeline dalam `hasil_model.zip` menjalankan preprocessing dan inferensi. Kolom `fraud_bool`, `month`, dan `device_fraud_count` tidak dikirim.
+
+Model dibaca sekali saat server dimulai. `model_version` adalah 12 karakter awal SHA-256 dari file model. `is_fraud` bernilai `true` saat `fraud_score >= threshold` yang tersimpan di file tersebut. `requirements-api.txt` memakai scikit-learn 1.6.1 sesuai versi model.
+
+### Jalankan di komputer sendiri
+
+Gunakan Python 3.12.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-api.txt
+export BAF_API_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+python -m uvicorn app:app
+```
+
+Di Windows PowerShell, gunakan `.venv\Scripts\Activate.ps1` dan ganti baris `export` dengan `$env:BAF_API_KEY = python -c 'import secrets; print(secrets.token_hex(32))'`.
+
+Buka `http://127.0.0.1:8000/docs`. Lihat key dari terminal lokal dengan `printenv BAF_API_KEY` atau `$env:BAF_API_KEY` di PowerShell, lalu masukkan melalui tombol **Authorize**.
+
+### Deploy gratis ke Oracle Cloud sekali, lalu otomatis dari GitHub
+
+1. Buat VM **Always Free Eligible**, shape **VM.Standard.A1.Flex**, **1 OCPU / 2 GB RAM**, Ubuntu ARM64, dan aktifkan public IPv4. Gunakan [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) sebagai acuan konfigurasi.
+2. Siapkan hostname yang mengarah ke IPv4 VM. Gunakan domain yang kamu miliki, atau hostname gratis seperti `<IP-VM>.sslip.io`. Izinkan TCP 80 dan 443 di aturan jaringan Oracle dan firewall VM. Aktifkan SSH TCP 22 untuk koneksi dari GitHub-hosted runner dengan autentikasi kunci. Port internal 8000 hanya dipakai antar-container.
+3. Di VM, pasang Git dan [Docker Engine dengan Compose plugin](https://docs.docker.com/engine/install/ubuntu/). Pastikan pengguna `ubuntu` bisa menjalankan `docker compose version`. Clone repo dan buat file konfigurasi privat. Ganti `<hostname-kamu>` dengan hostname tanpa `https://`.
+
+   ```bash
+   cd ~
+   git clone https://github.com/IlhamNotohusodo/bank-account-fraud-detection.git
+   umask 077
+   mkdir -p ~/.config/baf
+   # Buat file sekali. Pertahankan key ini saat melakukan deploy berikutnya.
+   if [ ! -e ~/.config/baf/api.env ]; then
+     printf 'BAF_DOMAIN=%s\nBAF_API_KEY=%s\n' \
+       '<hostname-kamu>' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
+       > ~/.config/baf/api.env
+   fi
+   ```
+
+4. Di repo GitHub, buka **Settings → Secrets and variables → Actions** dan isi konfigurasi berikut.
+
+   | Jenis | Nama | Nilai |
+   |---|---|---|
+   | Variable | `OCI_HOST` | IPv4 publik VM. |
+   | Variable | `BAF_DOMAIN` | Hostname publik, sama dengan file `api.env`. |
+   | Secret | `OCI_SSH_KEY` | Private key khusus deploy. Pasang public key pasangannya di `~ubuntu/.ssh/authorized_keys`. |
+   | Secret | `OCI_KNOWN_HOSTS` | Baris known_hosts untuk IP VM dengan public host key yang diverifikasi, misalnya `<IPv4> ssh-ed25519 <public-host-key>`. Ambil key host dari `/etc/ssh/ssh_host_ed25519_key.pub` melalui sesi VM yang sudah kamu percayai. |
+
+5. Setelah commit API masuk ke `main`, jalankan **Actions → Fraud API CI and deploy → Run workflow**. Push berikutnya ke `main` otomatis menguji dan men-deploy. Jika workflow berhasil, URL Swagger muncul di ringkasan workflow. Caddy menyediakan HTTPS memakai hostname publik tersebut.
+
+### Cara dosen menguji
+
+- **Swagger.** Buka `https://<hostname>/docs`, klik **Authorize**, masukkan key yang diberikan terpisah, lalu buka **POST /predict → Try it out → Execute**. Contoh 29 fitur sudah ada di formulir.
+- **Postman.** Impor [Bank_Account_Fraud.postman_collection.json](postman/Bank_Account_Fraud.postman_collection.json). Isi variabel koleksi `base_url` dengan `https://<hostname>` tanpa garis miring terakhir dan `api_key` dengan key yang diberikan. Jalankan tiga request dalam koleksi untuk mengecek respons `200`, `401`, dan `422`.
+- **Hasil contoh.** Payload di [predict-request.json](examples/predict-request.json) diambil dari baris contoh dataset yang ditampilkan notebook, dengan presisi angka sebagaimana ditampilkan. Model menghasilkan `fraud_score` sekitar `0.0013332` dan `is_fraud: false` pada threshold `0.03007527707298322`.
+
+Untuk menjalankan pengujian otomatis secara lokal:
+
+```bash
+python -m pip install httpx==0.28.1
+python -m unittest discover -s tests -v
+```

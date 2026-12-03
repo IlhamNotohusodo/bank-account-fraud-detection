@@ -1,0 +1,155 @@
+{
+  "info": {
+    "name": "MLOps Minggu 3 - Bank Account Fraud Detection",
+    "description": "Atur base_url ke URL HTTPS API (tanpa garis miring di akhir) dan api_key ke kunci yang diberikan dosen/mahasiswa.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "api_key",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "x-api-key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{api_key}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Prediksi - format Case A",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"income\": 0.3,\n  \"name_email_similarity\": 0.986506,\n  \"prev_address_months_count\": -1,\n  \"current_address_months_count\": 25,\n  \"customer_age\": 40,\n  \"days_since_request\": 0.006735,\n  \"intended_balcon_amount\": 102.453711,\n  \"payment_type\": \"AA\",\n  \"zip_count_4w\": 1059,\n  \"velocity_6h\": 13096.035018,\n  \"velocity_24h\": 7850.955007,\n  \"velocity_4w\": 6742.080561,\n  \"bank_branch_count_8w\": 5,\n  \"date_of_birth_distinct_emails_4w\": 5,\n  \"employment_status\": \"CB\",\n  \"credit_risk_score\": 163,\n  \"email_is_free\": 1,\n  \"housing_status\": \"BC\",\n  \"phone_home_valid\": 0,\n  \"phone_mobile_valid\": 1,\n  \"bank_months_count\": 9,\n  \"has_other_cards\": 0,\n  \"proposed_credit_limit\": 1500.0,\n  \"foreign_request\": 0,\n  \"source\": \"INTERNET\",\n  \"session_length_in_minutes\": 16.224843,\n  \"device_os\": \"linux\",\n  \"keep_alive_session\": 1,\n  \"device_distinct_emails_8w\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{base_url}}/predict"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test(\"Skor dan keputusan cocok dengan model\", function () {",
+              "    const out = pm.response.json();",
+              "    pm.expect(out.model_name).to.equal(\"fraud-hgb\");",
+              "    pm.expect(out.model_version).to.match(/^[a-f0-9]{12}$/);",
+              "    pm.expect(out.fraud_score).to.be.closeTo(0.0013332042866937232, 1e-9);",
+              "    pm.expect(out.is_fraud).to.equal(out.fraud_score >= out.threshold);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ditolak - tanpa x-api-key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"income\": 0.3,\n  \"name_email_similarity\": 0.986506,\n  \"prev_address_months_count\": -1,\n  \"current_address_months_count\": 25,\n  \"customer_age\": 40,\n  \"days_since_request\": 0.006735,\n  \"intended_balcon_amount\": 102.453711,\n  \"payment_type\": \"AA\",\n  \"zip_count_4w\": 1059,\n  \"velocity_6h\": 13096.035018,\n  \"velocity_24h\": 7850.955007,\n  \"velocity_4w\": 6742.080561,\n  \"bank_branch_count_8w\": 5,\n  \"date_of_birth_distinct_emails_4w\": 5,\n  \"employment_status\": \"CB\",\n  \"credit_risk_score\": 163,\n  \"email_is_free\": 1,\n  \"housing_status\": \"BC\",\n  \"phone_home_valid\": 0,\n  \"phone_mobile_valid\": 1,\n  \"bank_months_count\": 9,\n  \"has_other_cards\": 0,\n  \"proposed_credit_limit\": 1500.0,\n  \"foreign_request\": 0,\n  \"source\": \"INTERNET\",\n  \"session_length_in_minutes\": 16.224843,\n  \"device_os\": \"linux\",\n  \"keep_alive_session\": 1,\n  \"device_distinct_emails_8w\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{base_url}}/predict",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", function () {",
+              "    pm.response.to.have.status(401);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Validasi - fitur income hilang",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name_email_similarity\": 0.986506,\n  \"prev_address_months_count\": -1,\n  \"current_address_months_count\": 25,\n  \"customer_age\": 40,\n  \"days_since_request\": 0.006735,\n  \"intended_balcon_amount\": 102.453711,\n  \"payment_type\": \"AA\",\n  \"zip_count_4w\": 1059,\n  \"velocity_6h\": 13096.035018,\n  \"velocity_24h\": 7850.955007,\n  \"velocity_4w\": 6742.080561,\n  \"bank_branch_count_8w\": 5,\n  \"date_of_birth_distinct_emails_4w\": 5,\n  \"employment_status\": \"CB\",\n  \"credit_risk_score\": 163,\n  \"email_is_free\": 1,\n  \"housing_status\": \"BC\",\n  \"phone_home_valid\": 0,\n  \"phone_mobile_valid\": 1,\n  \"bank_months_count\": 9,\n  \"has_other_cards\": 0,\n  \"proposed_credit_limit\": 1500.0,\n  \"foreign_request\": 0,\n  \"source\": \"INTERNET\",\n  \"session_length_in_minutes\": 16.224843,\n  \"device_os\": \"linux\",\n  \"keep_alive_session\": 1,\n  \"device_distinct_emails_8w\": 1\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{base_url}}/predict"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", function () {",
+              "    pm.response.to.have.status(422);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

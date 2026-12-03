@@ -1,0 +1,46 @@
+name: baf
+services:
+  api:
+    build: .
+    environment:
+      BAF_API_KEY: ${BAF_API_KEY:?Set BAF_API_KEY}
+    restart: unless-stopped
+    mem_limit: 1g
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks: [backend]
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      BAF_DOMAIN: ${BAF_DOMAIN:?Set BAF_DOMAIN}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    mem_limit: 256m
+    networks:
+      backend:
+        ipv4_address: 172.29.87.2
+volumes:
+  caddy-data:
+  caddy-config:
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.29.87.0/24
